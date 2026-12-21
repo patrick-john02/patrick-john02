@@ -8,7 +8,17 @@ The profile's figures follow one visual system, called "Schematic": the language
 python tools/render_assets.py
 ```
 
-The script writes `banner-{light,dark}.svg` and `system-map-{light,dark}.svg`. It refuses to write anything if a text colour falls below 4.5:1 contrast on a GitHub background, or if a label would overflow its box. Edit the script, never the SVGs by hand.
+The script writes a light and dark SVG for each drawing. It refuses to write anything if a text colour falls below 4.5:1 contrast on a GitHub background, or if a label would overflow its box. Edit the script, never the SVGs by hand.
+
+| File stem | Drawing | Width | Shown at |
+|---|---|---|---|
+| `banner` | Title block | 1200 | `width="100%"` |
+| `system-map` | Fig. 0, how the repositories connect | 1000 | `width="100%"` |
+| `fig-1-ingestion` | Fig. 1, Celery ingestion chain with the ADR-001 revision | 560 | `width="560"` |
+| `fig-2-retrieval` | Fig. 2, authorized hybrid retrieval | 560 | `width="560"` |
+| `fig-3-identity` | Fig. 3, identity path across the trust boundary | 560 | `width="560"` |
+
+Case-study figures are drawn 560 wide and shown at true size, so 13 px text stays 13 px on desktop. When the retrieval evaluation publishes real numbers, set `RETRIEVAL_RESULT` in the script; Fig. 2's evaluation box then turns solid.
 
 ## Colour tokens
 
@@ -37,8 +47,10 @@ One monospace system stack for everything, so widths are predictable (0.6 em per
 
 - **Solid edge:** the connection exists on `main`.
 - **Dashed edge or box section:** in progress. Labelled `next:` inside a node.
-- **Dotted redline:** a trust boundary.
+- **Dotted redline:** a trust boundary. Vertical between systems, horizontal where a step must happen before everything below it.
 - **Numbered balloon:** matches a row in the table under the figure, which holds the evidence link.
+- **Revision cloud and triangle:** a proposed change. The cloud surrounds what the change affects, a dashed redline shows the new path, and the numbered triangle ties both to the revision note at the bottom of the figure.
+- **Sequence diagrams:** lifelines are hairlines that break around notes, so no line runs through text. Return messages use the same solid/dashed rule as everything else, not the UML dashed-return convention.
 
 ## Rules
 

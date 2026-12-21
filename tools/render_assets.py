@@ -2,9 +2,10 @@
 
     python tools/render_assets.py
 
-Writes light and dark variants of the banner and the system map (Fig. 0)
-to assets/. Before writing anything it checks two things and exits non-zero
-if either fails:
+Writes light and dark variants of the banner and every figure to assets/:
+Fig. 0 system map, Fig. 1 ingestion pipeline, Fig. 2 retrieval path and
+Fig. 3 identity path. Before writing anything it checks two things and exits
+non-zero if either fails:
 
 * every text colour meets WCAG AA contrast (4.5:1) on each GitHub page
   background the variant can appear on;
@@ -15,7 +16,9 @@ The style rules these drawings follow are documented in assets/README.md.
 
 from __future__ import annotations
 
+import math
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -44,7 +47,10 @@ TYPE = {
     "part": (13, 600, 0, "ink"),
     "body": (13, 400, 0, "muted"),
     "legend": (12, 400, 0, "muted"),
+    "msg": (12, 400, 0, "muted"),
+    "note": (13, 400, 0, "muted"),
     "balloon-n": (11, 600, 0, "accent"),
+    "delta-n": (10, 600, 0, "accent"),
     "boundary-label": (11, 600, 1.2, "accent"),
     "b-sheet": (14, 600, 2, "accent"),
     "b-name": (64, 600, 2, "ink"),
@@ -99,6 +105,10 @@ def stylesheet(theme: dict[str, str]) -> str:
         ".dashed{stroke-dasharray:6 5}",
         f".boundary{{fill:none;stroke:{t['accent']};stroke-width:1.5;stroke-dasharray:1 6;stroke-linecap:round}}",
         f".balloon{{fill:none;stroke:{t['accent']};stroke-width:1.25}}",
+        f".revision{{fill:none;stroke:{t['accent']};stroke-width:1.25;stroke-linejoin:round}}",
+        f".proposed{{fill:none;stroke:{t['accent']};stroke-width:1.5;stroke-dasharray:6 5}}",
+        f".arrow-accent{{fill:{t['accent']}}}",
+        f".lifeline{{fill:none;stroke:{t['hair']};stroke-width:1}}",
         f".motif{{fill:none;stroke:{t['hair']};stroke-width:1;vector-effect:non-scaling-stroke}}",
         f".motif-boundary{{fill:none;stroke:{t['accent']};stroke-width:1.25;stroke-dasharray:1 4;"
         "stroke-linecap:round;vector-effect:non-scaling-stroke}",
@@ -120,6 +130,10 @@ class Box:
     @property
     def bottom(self) -> float:
         return self.y + self.h
+
+    @property
+    def cx(self) -> float:
+        return self.x + self.w / 2
 
     @property
     def cy(self) -> float:
@@ -144,13 +158,16 @@ class Canvas:
         cls = "motif" if self.motif else cls + (" dashed" if dashed else "")
         self.parts.append(f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" class="{cls}"/>')
 
-    def path(self, d: str, cls: str, dashed: bool = False, arrow: bool = False) -> None:
+    def path(self, d: str, cls: str, dashed: bool = False, arrow: bool | str = False) -> None:
+        """arrow: False, True (muted head) or "accent" (redline head)."""
         if self.motif:
             cls = "motif-boundary" if cls == "boundary" else "motif"
             arrow = False
         elif dashed:
             cls += " dashed"
-        marker = ' marker-end="url(#arrow)"' if arrow else ""
+        marker = ""
+        if arrow:
+            marker = f' marker-end="url(#{"arrow-accent" if arrow == "accent" else "arrow"})"'
         self.parts.append(f'<path d="{d}" class="{cls}"{marker}/>')
 
     def balloon(self, x: float, y: float, n: int) -> None:
@@ -158,6 +175,24 @@ class Canvas:
             return
         self.parts.append(f'<circle cx="{x:g}" cy="{y:g}" r="9" class="balloon"/>')
         self.text(x, y + 4, str(n), "balloon-n", anchor="middle")
+
+    def delta(self, x: float, y: float, n: int) -> None:
+        """Revision triangle: ties a revision cloud to its entry in the revision note."""
+        self.parts.append(f'<path d="M{x:g},{y - 9:g}L{x + 9:g},{y + 7:g}L{x - 9:g},{y + 7:g}Z" class="revision"/>')
+        self.text(x, y + 4, str(n), "delta-n", anchor="middle")
+
+    def cloud(self, box: Box, margin: float = 8, step: float = 14) -> None:
+        """Revision cloud: a scalloped outline around a part of the drawing that a change affects."""
+        x0, y0, x1, y1 = box.x - margin, box.y - margin, box.right + margin, box.bottom + margin
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        points = []
+        for (ax, ay), (bx, by) in zip(corners, corners[1:]):
+            n = max(1, round(math.hypot(bx - ax, by - ay) / step))
+            points += [(ax + (bx - ax) * i / n, ay + (by - ay) * i / n) for i in range(n)]
+        points.append(points[0])
+        r = step * 0.6
+        arcs = "".join(f"A{r:.1f},{r:.1f} 0 0 1 {x:.1f},{y:.1f}" for x, y in points[1:])
+        self.parts.append(f'<path d="M{points[0][0]:.1f},{points[0][1]:.1f}{arcs}Z" class="revision"/>')
 
     def svg(self) -> str:
         return "".join(self.parts)
@@ -189,8 +224,9 @@ def card(c: Canvas, x: float, y: float, w: float, tag: str, title: str, lines: l
     return box
 
 
-def part(c: Canvas, x: float, y: float, w: float, title: str, lines: list[str], pad: float = 12) -> Box:
-    """A component inside the application node."""
+def part(c: Canvas, x: float, y: float, w: float, title: str, lines: list[str], pad: float = 12,
+         cls: str = "part-box", dashed: bool = False) -> Box:
+    """A component: inside the application node, or a stage in a process figure (cls="node")."""
     inner = w - 2 * pad
     check_fits(title, "part", inner)
     for line in lines:
@@ -201,7 +237,7 @@ def part(c: Canvas, x: float, y: float, w: float, title: str, lines: list[str], 
         yy += 19
         c.text(x + pad, yy, line, "body")
     box = Box(x, y, w, yy - y + 12)
-    c.rect(box, "part-box")
+    c.rect(box, cls, dashed=dashed)
     return box
 
 
@@ -284,7 +320,9 @@ def svg_document(width: int, height: int, theme: dict[str, str], title: str, des
         f'<title id="title">{escape(title)}</title><desc id="desc">{escape(desc)}</desc>'
         f"<style>{stylesheet(theme)}</style>"
         '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
-        'markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" class="arrow"/></marker></defs>'
+        'markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" class="arrow"/></marker>'
+        '<marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
+        'markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" class="arrow-accent"/></marker></defs>'
         f"{body}</svg>\n"
     )
 
@@ -354,6 +392,163 @@ def render_banner(theme: dict[str, str]) -> str:
     return svg_document(BANNER_W, BANNER_H, theme, "John Patrick, full-stack and AI engineer", desc, c.svg())
 
 
+FIG_W = 560  # case-study figures are drawn narrow so they stay legible on phones
+
+
+def figure_frame(c: Canvas, height: int, number: int, title: str) -> None:
+    label = f"FIG. {number} — {title}"
+    check_fits(label, "fig", FIG_W - 40)
+    c.text(20, 30, label, "fig")
+    c.path(f"M20,46H{FIG_W - 20}", "rule")
+    c.text(FIG_W - 20, height - 12, f"patrick-john02 · fig. {number} · rev {REVISION}", "legend", anchor="end")
+
+
+# Fig. 1. The Celery chain in Intelligent-Document-Search rag/pipeline.py, as it runs on main.
+INGESTION_STAGES = [
+    ("upload", ["14 file types via the API", "Celery queues: default, ocr"]),
+    ("extract", ["Kreuzberg · AnyDoc · PDF parsers", "RapidOCR fallback for scans"]),
+    ("classify", ["tiered ensemble: rules · TF-IDF ·", "embeddings · SetFit · transformer"]),
+    ("chunk", ["parent / child chunks", "tables linearized by DepicDocs"]),
+    ("embed + index", ["pgvector embeddings", "+ full-text and trigram indexes"]),
+    ("archive review", ["archiving agent proposes changes", "for human review"]),
+]
+FIG1_H = 536
+
+
+def render_ingestion(theme: dict[str, str]) -> str:
+    c = Canvas()
+    figure_frame(c, FIG1_H, 1, "INGESTION PIPELINE")
+    x, w, h, pitch, notes_x = 56, 180, 40, 64, 276
+    stages: list[Box] = []
+    for i, (title, notes) in enumerate(INGESTION_STAGES):
+        box = Box(x, 72 + i * pitch, w, h)
+        check_fits(title, "part", w - 28)
+        c.rect(box, "node")
+        c.text(x + 14, box.y + 25, title, "part")
+        for j, note in enumerate(notes):
+            check_fits(note, "note", FIG_W - 20 - notes_x)
+            c.text(notes_x, box.y + 16 + 18 * j, note, "note")
+        if stages:
+            c.path(f"M{stages[-1].cx:g},{stages[-1].bottom:g}V{box.y - 2:g}", "edge", arrow=True)
+        stages.append(box)
+    extract, classify, chunk = stages[1], stages[2], stages[3]
+
+    # Revision 1, ADR-001 (proposed): classify leaves the critical path.
+    c.cloud(classify)
+    c.delta(classify.right + 23, classify.cy, 1)
+    c.path(f"M{extract.x:g},{extract.cy:g}H30V{chunk.cy:g}H{chunk.x - 2:g}", "proposed", arrow="accent")
+
+    note_y = stages[-1].bottom + 40
+    c.path(f"M20,{note_y - 24}H{FIG_W - 20}", "rule")
+    c.delta(30, note_y - 4, 1)
+    for j, line in enumerate(["ADR-001, proposed: take classify off the critical path.",
+                              "Documents become searchable sooner; classify on request."]):
+        check_fits(line, "note", FIG_W - 20 - 48)
+        c.text(48, note_y + 18 * j, line, "note")
+    desc = ("Upload, extract with OCR fallback, classify, chunk, embed and index, archive review. "
+            "A revision cloud marks the classify stage: ADR-001 proposes moving it off the critical path.")
+    return svg_document(FIG_W, FIG1_H, theme, "Fig. 1: ingestion pipeline", desc, c.svg())
+
+
+# Fig. 2. search_documents in Intelligent-Document-Search tools/documents/search.py.
+# Set this only from a published evaluation run; until then the figure says "not yet measured".
+RETRIEVAL_RESULT: str | None = None  # e.g. "recall@5 0.84 · MRR 0.71"
+FIG2_H = 600
+
+
+def render_retrieval(theme: dict[str, str]) -> str:
+    c = Canvas()
+    figure_frame(c, FIG2_H, 2, "RETRIEVAL PATH")
+    authorize = part(c, 150, 72, 260, "authorize", ["clearance → allowed versions"], cls="node")
+    boundary_y = authorize.bottom + 22
+    dense = part(c, 40, boundary_y + 23, 230, "dense", ["pgvector · top 20"], cls="node")
+    lexical = part(c, 290, boundary_y + 23, 230, "lexical", ["FTS + trigram · top 20"], cls="node")
+    fuse = part(c, 150, dense.bottom + 40, 260, "fuse", ["reciprocal rank fusion, k = 60"], cls="node")
+    rerank = part(c, 150, fuse.bottom + 26, 260, "rerank", ["20 candidates → top 5"], cls="node")
+    cite = part(c, 150, rerank.bottom + 26, 260, "cited chunks", ["optional parent context"], cls="node")
+
+    split_y, merge_y = boundary_y + 11, dense.bottom + 20
+    c.path(f"M{authorize.cx:g},{authorize.bottom:g}V{split_y:g}H{dense.cx:g}V{dense.y - 2:g}", "edge", arrow=True)
+    c.path(f"M{authorize.cx:g},{split_y:g}H{lexical.cx:g}V{lexical.y - 2:g}", "edge", arrow=True)
+    c.path(f"M{dense.cx:g},{dense.bottom:g}V{merge_y:g}H{fuse.cx:g}V{fuse.y - 2:g}", "edge", arrow=True)
+    c.path(f"M{lexical.cx:g},{lexical.bottom:g}V{merge_y:g}H{fuse.cx:g}", "edge")
+    c.path(f"M{fuse.cx:g},{fuse.bottom:g}V{rerank.y - 2:g}", "edge", arrow=True)
+    c.path(f"M{rerank.cx:g},{rerank.bottom:g}V{cite.y - 2:g}", "edge", arrow=True)
+
+    # Authorization happens before retrieval: nothing below this line can see other users' documents.
+    c.path(f"M20,{boundary_y:g}H{FIG_W - 20}", "boundary")
+    c.text(FIG_W - 20, boundary_y - 8, "TRUST BOUNDARY", "boundary-label", anchor="end")
+
+    measured = RETRIEVAL_RESULT or "recall@5 · MRR: not yet measured"
+    part(c, 120, cite.bottom + 36, 320, "evaluation", [measured], cls="node", dashed=RETRIEVAL_RESULT is None)
+    desc = ("Clearance is resolved to allowed document versions before retrieval. Dense pgvector search and "
+            "PostgreSQL full-text plus trigram search each return 20 candidates, fused with reciprocal rank "
+            f"fusion (k = 60) and reranked to the top 5 cited chunks. Evaluation: {measured}.")
+    return svg_document(FIG_W, FIG2_H, theme, "Fig. 2: retrieval path", desc, c.svg())
+
+
+# Fig. 3. ADR-0003 as built so far: IDS tools/mcp_client.py signs the token on main;
+# the MCP side (verification, scoped reads) is in progress, so those steps are dashed.
+LIFELINES = [("LLM agent", "LangGraph", 62), ("IDS", "orchestrator", 192),
+             ("MCP server", "tool host", 384), ("Postgres", "v1 views", 500)]
+FIG3_H = 500
+
+
+def render_identity(theme: dict[str, str]) -> str:
+    c = Canvas()
+    figure_frame(c, FIG3_H, 3, "IDENTITY PATH")
+    head_y, head_h, bottom = 60, 46, 448
+    llm, ids, mcp, pg = (x for *_, x in LIFELINES)
+    notes = [  # (lifeline x, top y, width, lines, in progress)
+        (llm, 128, 100, ["args only", "no identity"], False),
+        (ids, 128, 132, ["user signed in:", "role · clearance"], False),
+        (ids, 220, 132, ["signs RS256 JWT", "5-minute expiry"], False),
+        (mcp, 304, 180, ["verify signature,", "iss · aud · exp · scope"], True),
+    ]
+    note_h = 42
+
+    for title, sub, x in LIFELINES:
+        check_fits(title, "part", 108 - 16)
+        check_fits(sub, "msg", 108 - 16)
+        c.rect(Box(x - 54, head_y, 108, head_h), "node")
+        c.text(x, head_y + 20, title, "part", anchor="middle")
+        c.text(x, head_y + 37, sub, "msg", anchor="middle")
+        # Lifeline, broken where a note sits on it so the line never runs through text.
+        y = head_y + head_h
+        for top in sorted(t for nx, t, *_ in notes if nx == x):
+            c.path(f"M{x},{y:g}V{top}", "lifeline")
+            y = top + note_h
+        c.path(f"M{x},{y:g}V{bottom}", "lifeline")
+
+    for x, top, w, lines, dashed in notes:
+        for line in lines:
+            check_fits(line, "msg", w - 12)
+        # In-progress notes get the stronger muted stroke so the dash stays visible on dark backgrounds.
+        c.rect(Box(x - w / 2, top, w, note_h), "edge" if dashed else "part-box", dashed=dashed)
+        for j, line in enumerate(lines):
+            c.text(x, top + 17 + 16 * j, line, "msg", anchor="middle")
+
+    def message(y: float, x1: float, x2: float, labels: list[tuple[float, str]], dashed: bool) -> None:
+        end = x2 - 2 if x2 > x1 else x2 + 2
+        c.path(f"M{x1},{y}H{end}", "edge", dashed=dashed, arrow=True)
+        for cx, label in labels:
+            c.text(cx, y - 7, label, "msg", anchor="middle")
+
+    boundary_x = 280
+    right_of_boundary = (boundary_x + mcp) / 2
+    message(200, llm, ids, [((llm + ids) / 2, "tool call {query}")], dashed=False)
+    message(284, ids, mcp, [((ids + boundary_x) / 2, "tool call"), (right_of_boundary, "+ bearer JWT")], dashed=True)
+    message(376, mcp, pg, [((mcp + pg) / 2, "scoped SELECT")], dashed=True)
+    message(414, mcp, ids, [(right_of_boundary, "cited chunks")], dashed=True)
+
+    c.path(f"M{boundary_x},{head_y - 6}V{bottom + 4}", "boundary")
+    c.text(boundary_x, bottom + 22, "TRUST BOUNDARY", "boundary-label", anchor="middle")
+    desc = ("The LLM chooses only query arguments and never handles identity. IDS signs a five-minute RS256 token "
+            "and attaches it as a bearer token on the MCP call. In progress: the MCP server verifies issuer, "
+            "audience, expiry and scope, then reads only the versions the token allows.")
+    return svg_document(FIG_W, FIG3_H, theme, "Fig. 3: identity path", desc, c.svg())
+
+
 def check_contrast() -> list[str]:
     failures = []
     for name, theme in THEMES.items():
@@ -373,11 +568,18 @@ def main() -> int:
     if failures:
         print("Contrast check failed: " + ", ".join(failures), file=sys.stderr)
         return 1
+    renderers: dict[str, Callable[[dict[str, str]], str]] = {
+        "banner": render_banner,
+        "system-map": render_system_map,
+        "fig-1-ingestion": render_ingestion,
+        "fig-2-retrieval": render_retrieval,
+        "fig-3-identity": render_identity,
+    }
     try:
         outputs = {}
         for name, theme in THEMES.items():
-            outputs[f"banner-{name}.svg"] = render_banner(theme)
-            outputs[f"system-map-{name}.svg"] = render_system_map(theme)
+            for stem, render in renderers.items():
+                outputs[f"{stem}-{name}.svg"] = render(theme)
     except LayoutError as error:
         print(f"Layout check failed: {error}", file=sys.stderr)
         return 1
