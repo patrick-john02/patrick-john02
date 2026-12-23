@@ -1,48 +1,44 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-  <img src="assets/banner-light.svg" width="100%" alt="John Patrick. Full-stack and AI engineer working on document intelligence: OCR, classification, hybrid retrieval and agents.">
+  <img src="assets/banner-light.svg" width="100%" alt="John Patrick. AI engineer working on document intelligence: OCR, classification, hybrid retrieval and agents.">
 </picture>
 
-I build document-intelligence systems end to end, from OCR and classification to hybrid retrieval and multi-agent orchestration, along with the full-stack applications around them. Right now I'm moving the agent tools of a LangGraph RAG application into an independent MCP server with signed-identity access control.
+AI engineer building OCR, classification, hybrid retrieval and multi-agent systems, plus the full-stack apps around them. Right now: migrating the remaining ADR-0004 agent tools into the standalone MCP server.
 
-<!-- TODO before publishing: add resume.pdf to this repository. -->
-[Email](mailto:patrickdulin02@gmail.com) · [LinkedIn](https://www.linkedin.com/in/john-patrick-dulin-5598a7298) · [Résumé](resume.pdf)
+Open to AI engineer roles.
+
+[Email](mailto:patrickdulin02@gmail.com) · [LinkedIn](https://www.linkedin.com/in/john-patrick-dulin-5598a7298)
 
 ## 00 · System map
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/system-map-dark.svg">
-  <img src="assets/system-map-light.svg" width="100%" alt="System map. DepicDocs and doc_classifications feed the ingestion pipeline of Intelligent-Document-Search. Its LangGraph agents call Document-Intelligence-MCP across a trust boundary, which is in progress. The MCP server reads PostgreSQL through read-only versioned views.">
+  <img src="assets/system-map-light.svg" width="100%" alt="System map. DepicDocs and doc_classifications feed the ingestion pipeline of Intelligent-Document-Search. Its LangGraph agents optionally call Document-Intelligence-MCP across a trust boundary. The MCP server reads PostgreSQL through read-only versioned views.">
 </picture>
 
-Four of my repositories form one system. Solid lines exist on `main`; dashed lines are in progress. The dotted redline is the trust boundary.
+Four repositories form one system. Solid lines are on `main`; the dotted redline is the trust boundary.
 
 | | Connection | Evidence |
 |---|---|---|
-| 1 | DepicDocs → ingestion: a git dependency that linearizes tables before chunking | [`rag/chunker.py`](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/rag/chunker.py) |
-| 2 | doc_classifications → ingestion: trained TF-IDF and SetFit classifier tiers | [`rag/classification/`](https://github.com/patrick-john02/Intelligent-Document-Search/tree/main/rag/classification) |
-| 3 | Agents → MCP server over streamable HTTP with a signed bearer token, behind a feature flag (in progress) | [`tools/mcp_client.py`](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/tools/mcp_client.py), [ADR-0003](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0003-identity-propagation-jwt.md) |
-| 4 | MCP server → PostgreSQL: `SELECT` only, on versioned views, as a read-only role | [migration](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/alembic/versions/b10df167c531_add_mcp_contract_views.py), [ADR-0002](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0002-read-only-db-views.md) |
+| 1 | DepicDocs → ingestion: linearizes tables before chunking | [`rag/chunker.py`](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/rag/chunker.py) |
+| 2 | doc_classifications → ingestion: TF-IDF and SetFit tiers | [`rag/classification/`](https://github.com/patrick-john02/Intelligent-Document-Search/tree/main/rag/classification) |
+| 3 | Agents → MCP: optional signed-JWT HTTP tools | [`mcp_client.py`](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/tools/mcp_client.py), [`tools.md`](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/tools.md), [`auth.py`](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/src/document_intelligence_mcp/infrastructure/auth.py) |
+| 4 | MCP → Postgres: read-only `SELECT` on versioned views | [migration](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/alembic/versions/b10df167c531_add_mcp_contract_views.py), [ADR-0002](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0002-read-only-db-views.md) |
 
 ## 01 · Intelligent Document Search
 
-**Problem.** My thesis with the Provincial Accounting Office, Capitol Cagayan: an archive of scanned and digital records that staff can search by meaning, with access limited by role and clearance level.
+**Problem.** Thesis with the Provincial Accounting Office, Capitol Cagayan: semantic search over scanned and digital records, restricted by role and clearance.
 
-**Approach.** A Celery chain extracts (with OCR fallback), classifies, chunks and indexes each upload. Retrieval fuses pgvector and PostgreSQL lexical search with reciprocal rank fusion, then reranks. A LangGraph supervisor routes chat to five specialist agents, with state checkpointed in Postgres. [ADR-001](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/ADR-001-ingestion-performance.md) proposes taking classification off the critical path so documents are searchable as soon as they are indexed.
+Includes an admin dashboard, document search with saved searches, and chat with history and citations.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/fig-1-ingestion-dark.svg">
-  <img src="assets/fig-1-ingestion-light.svg" width="560" alt="Fig. 1, ingestion pipeline: upload, extract with RapidOCR fallback, classify with a tiered ensemble, chunk into parent and child chunks with tables linearized by DepicDocs, embed and index in pgvector with full-text and trigram indexes, then archive review by the archiving agent. A revision cloud marks classify: ADR-001 proposes moving it off the critical path.">
-</picture>
-
-<sub>Fig. 1. The Celery chain as it runs on `main`. The revision cloud marks the change ADR-001 proposes; the dashed redline is the path documents would take.</sub>
+**Approach.** Celery extracts (with OCR fallback), classifies, chunks and indexes uploads. Retrieval fuses pgvector and Postgres lexical search via RRF, then reranks. A LangGraph supervisor routes chat across five specialist agents with Postgres checkpoints. [ADR-001](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/ADR-001-ingestion-performance.md) proposes moving classification off the critical path so uploads are searchable sooner.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/fig-2-retrieval-dark.svg">
-  <img src="assets/fig-2-retrieval-light.svg" width="560" alt="Fig. 2, retrieval path: the user's clearance is resolved to allowed document versions above a trust boundary. Below it, dense pgvector search and PostgreSQL full-text plus trigram search each return 20 candidates, fused with reciprocal rank fusion at k = 60, reranked to the top 5, and returned as cited chunks. Evaluation is not yet measured.">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/fig-1-retrieval-dark.svg">
+  <img src="assets/fig-1-retrieval-light.svg" width="560" alt="Fig. 1, retrieval path: the user's clearance is resolved to allowed document versions above a trust boundary. Below it, dense pgvector search and PostgreSQL full-text plus trigram search each return 20 candidates, fused with reciprocal rank fusion at k = 60, reranked to the top 5, and returned as cited chunks. Evaluation is not yet measured.">
 </picture>
 
-<sub>Fig. 2. Clearance becomes a list of allowed versions before any search runs, so ranking never sees a document the user can't read. Dense and lexical search run in parallel, and search degrades to one side if the other fails. Retrieval quality is not yet measured.</sub>
+<sub>Fig. 1. Clearance resolves to allowed versions before search runs, and dense/lexical branches degrade independently. Retrieval quality is not yet measured.</sub>
 
 **Stack.** Next.js 16 · React 19 · TypeScript · FastAPI · SQLAlchemy · LangGraph · Celery · Redis · PostgreSQL 16 + pgvector
 
@@ -50,22 +46,22 @@ Four of my repositories form one system. Solid lines exist on `main`; dashed lin
 
 ## 02 · Document-Intelligence-MCP
 
-**Problem.** When an LLM chooses tool arguments, a user ID or access filter passed as an argument can be forged by prompt injection: the confused-deputy problem.
+**Problem.** Tool arguments come from the LLM, so passing user IDs or access filters as arguments enables prompt-injection forgery (confused-deputy).
 
-**Approach.** A standalone server on the official MCP Python SDK. User identity is designed to arrive as a short-lived RS256 token, never as a tool argument. All data access goes through a read-only role and versioned SQL views that the application owns.
+**Approach.** Standalone server on the official MCP Python SDK. Identity arrives as a short-lived RS256 token, never as a tool argument; reads use a read-only role and versioned SQL views.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/fig-3-identity-dark.svg">
-  <img src="assets/fig-3-identity-light.svg" width="560" alt="Fig. 3, identity path: the LLM agent sends a tool call with query arguments only. IDS, which signed the user in, signs a five-minute RS256 token and sends the tool call with a bearer JWT across the trust boundary to the MCP server. In progress: the server verifies signature, issuer, audience, expiry and scope, runs a scoped SELECT on Postgres views, and returns cited chunks.">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/fig-2-identity-dark.svg">
+  <img src="assets/fig-2-identity-light.svg" width="560" alt="Fig. 2, identity path: the LLM agent sends a tool call with query arguments only. IDS, which signed the user in, signs a five-minute RS256 token and sends the tool call with a bearer JWT across the trust boundary to the MCP server. The server verifies signature, issuer, audience, expiry and scope, runs a scoped SELECT on Postgres views, and returns cited chunks.">
 </picture>
 
-<sub>Fig. 3. Solid steps are on `main`: IDS signs a five-minute token for each MCP call. Dashed steps are the server side, in progress.</sub>
+<sub>Fig. 2. Identity path on `main`: IDS signs a short-lived RS256 JWT per call; MCP verifies it before reading Postgres views.</sub>
 
-**Evidence.** Four ADRs: [SDK choice](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0001-official-mcp-sdk.md), [read-only views](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0002-read-only-db-views.md), [identity propagation](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0003-identity-propagation-jwt.md), [tool migration](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0004-ids-tool-migration.md). Layer violations fail the build, the tool contract is snapshot-tested, and [CI](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/.github/workflows/ci.yml) runs on Linux and Windows with a secret scan.
+**Status.** On `main`: `get_server_info`, five authenticated archive tools (`search_documents`, `find_documents`, `lookup_reference`, `fetch_document_content`, `fetch_parent_context`), opt-in `read_pages`, per-call RS256 verification, and fail-closed production startup without a verification key. Next: remaining ADR-0004 waves (`find_duplicates`, classification, metadata).
 
-**Status.** On `main`: transports, health checks, the read-only database layer and `get_server_info`. In progress: retrieval tools and token verification.
+Layer violations fail builds, tool contracts are snapshot-tested, and [CI](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/.github/workflows/ci.yml) runs on Linux and Windows with secret scanning.
 
-[Repository](https://github.com/patrick-john02/Document-Intelligence-MCP) · [Architecture](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/architecture.md)
+[Repository](https://github.com/patrick-john02/Document-Intelligence-MCP) · [Architecture](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/architecture.md) · [Tools](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/tools.md)
 
 ## 03 · Document classification research
 
@@ -87,9 +83,7 @@ Unsupervised: BERTopic on 1,600 RVL-CDIP scans reached NMI 0.436. Topics follow 
 
 ## 04 · DepicDocs
 
-**Problem.** Fixed-size text splitters cut tables away from their headers, so embedded chunks lose what each cell means.
-
-**Approach.** A deterministic parser rewrites each Markdown or HTML table row as header–value pairs and emits two payloads: key-value rows for embedding, clean Markdown for the answering model. No LLM calls. Intelligent Document Search's chunker depends on it.
+Fixed-size splitters separate table rows from headers, losing cell meaning. DepicDocs deterministically rewrites Markdown and HTML tables into header–value rows for embedding plus clean Markdown for generation (no LLM calls), and IDS's chunker depends on it.
 
 ```markdown
 | Year | Region | Revenue |
@@ -108,27 +102,24 @@ Year: 2024 | Region: EMEA | Revenue: $320M
 
 [Repository](https://github.com/patrick-john02/DepicDocs) · [Tests](https://github.com/patrick-john02/DepicDocs/tree/main/src/test)
 
+## Decision log
+
+| Decision record | Question it answers | Status |
+|---|---|---|
+| [ADR-001: Ingestion Performance Optimization](https://github.com/patrick-john02/Intelligent-Document-Search/blob/main/ADR-001-ingestion-performance.md) | How to speed up sequential Celery ingestion? | Proposed |
+| [ADR-0001: Use the official MCP Python SDK (`MCPServer`), not standalone FastMCP](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0001-official-mcp-sdk.md) | Which Python MCP server library to adopt? | Accepted |
+| [ADR-0002: Read the IDS database through a read-only role and versioned SQL views](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0002-read-only-db-views.md) | How to read IDS data safely? | Accepted (implemented in Phase 1) |
+| [ADR-0003: Propagate end-user identity as a short-lived signed JWT](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0003-identity-propagation-jwt.md) | How to pass identity without LLM arguments? | Accepted (implemented in Phases 1–2) |
+| [ADR-0004: Which IDS agent tools move to this server, and how](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0004-ids-tool-migration.md) | Which IDS agent tools move to MCP? | Accepted (wave 1 implemented in Phases 1–2) |
+
 ## Toolkit
 
 | Domain | In the projects above | Elsewhere |
 |---|---|---|
 | Product engineering | FastAPI, Next.js, React, TypeScript | Django REST Framework, Vue |
-| AI systems | LangChain, LangGraph, MCP, hybrid RAG, reranking | Qdrant, Ollama |
+| AI systems | LangChain, LangGraph, MCP, hybrid RAG, reranking, Ollama | Qdrant |
 | Machine learning | scikit-learn, SetFit, BERTopic, sentence-transformers | PyTorch (learning) |
-| Data and infrastructure | PostgreSQL + pgvector, Redis, Celery, Docker Compose, GitHub Actions | Cloudflare Workers AI |
-
-## Revisions
-
-Milestones dated from commit history and ADRs, newest first.
-
-| Rev | Date | Change |
-|---|---|---|
-| next | — | Retrieval and document tools in the MCP server ([ADR-0004](https://github.com/patrick-john02/Document-Intelligence-MCP/blob/main/docs/adr/0004-ids-tool-migration.md), wave 1); SetFit against LinearSVC on identical folds; recall@5 and MRR for Fig. 2 |
-| E | 2026-12-20 | IDS signs MCP tokens and adds read-only contract views and a retrieval parity harness; ADR-0004 accepted |
-| D | 2026-12-19 | Document-Intelligence-MCP started; ADR-0001 to ADR-0003 accepted |
-| C | 2026-11-24 | Classification run log reaches v2: 0.958 accuracy, 0.929 macro-F1 |
-| B | 2026-10-20 | BERTopic runs on 1,600 RVL-CDIP scans logged |
-| A | 2026-08-29 | DepicDocs started |
+| Data and infrastructure | PostgreSQL + pgvector, Redis, Celery, Docker Compose, GitHub Actions, Cloudflare Workers AI | — |
 
 <details>
 <summary>Earlier work</summary>
@@ -145,3 +136,5 @@ Client and academic systems, mostly Django and Vue.
 - [AI-engineering-lab](https://github.com/patrick-john02/AI-engineering-lab): early prototype of supervisor-routed agents over Qdrant, superseded by Intelligent Document Search.
 
 </details>
+
+<sub>Status verified 2026-12-23 against `main` of each linked repository.</sub>

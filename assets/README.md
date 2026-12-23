@@ -14,11 +14,10 @@ The script writes a light and dark SVG for each drawing. It refuses to write any
 |---|---|---|---|
 | `banner` | Title block | 1200 | `width="100%"` |
 | `system-map` | Fig. 0, how the repositories connect | 1000 | `width="100%"` |
-| `fig-1-ingestion` | Fig. 1, Celery ingestion chain with the ADR-001 revision | 560 | `width="560"` |
-| `fig-2-retrieval` | Fig. 2, authorized hybrid retrieval | 560 | `width="560"` |
-| `fig-3-identity` | Fig. 3, identity path across the trust boundary | 560 | `width="560"` |
+| `fig-1-retrieval` | Fig. 1, authorized hybrid retrieval | 560 | `width="560"` |
+| `fig-2-identity` | Fig. 2, identity path across the trust boundary | 560 | `width="560"` |
 
-Case-study figures are drawn 560 wide and shown at true size, so 13 px text stays 13 px on desktop. When the retrieval evaluation publishes real numbers, set `RETRIEVAL_RESULT` in the script; Fig. 2's evaluation box then turns solid.
+Case-study figures are drawn 560 wide and shown at true size, so 13 px text stays 13 px on desktop. When the retrieval evaluation publishes real numbers, set `RETRIEVAL_RESULT` in the script; Fig. 1's evaluation box then turns solid.
 
 ## Colour tokens
 

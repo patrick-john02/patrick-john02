@@ -3,9 +3,8 @@
     python tools/render_assets.py
 
 Writes light and dark variants of the banner and every figure to assets/:
-Fig. 0 system map, Fig. 1 ingestion pipeline, Fig. 2 retrieval path and
-Fig. 3 identity path. Before writing anything it checks two things and exits
-non-zero if either fails:
+Fig. 0 system map, Fig. 1 retrieval path and Fig. 2 identity path. Before
+writing anything it checks two things and exits non-zero if either fails:
 
 * every text colour meets WCAG AA contrast (4.5:1) on each GitHub page
   background the variant can appear on;
@@ -245,7 +244,7 @@ IDS_PARTS = [
     ("Next.js 16 · React 19 · TS", ["role-based dashboard"]),
     ("FastAPI · SQLAlchemy · Alembic", ["JWT auth · roles · clearance"]),
     ("Celery ingestion · Redis", ["extract → classify → chunk → index"]),
-    ("LangGraph supervisor", ["5 specialist agents", "state checkpointed in Postgres"]),
+    ("LangGraph supervisor", ["5 specialist agents", "optional MCP archive tools", "state checkpointed in Postgres"]),
     ("Hybrid retrieval", ["pgvector + lexical · RRF · rerank"]),
     ("PostgreSQL 16 + pgvector", ["records · chunks · v1 views"]),
 ]
@@ -285,9 +284,8 @@ def draw_system_map(c: Canvas) -> None:
 
     # MCP server across the trust boundary.
     mcp = card(c, m_x, 330, m_w, "MCP SERVER", "Document-Intelligence-MCP",
-               ["MCP SDK · stdio + HTTP", "read-only Postgres pool", "tool contract snapshots",
-                "layer rules enforced in CI"],
-               next_lines=["next: retrieval tools", "next: token verification"])
+               ["MCP SDK · stdio + HTTP", "5 auth tools + page reader", "RS256 JWT verified per call",
+                "read-only Postgres pool", "tool contract snapshots", "layer rules enforced in CI"])
     client = card(c, m_x, mcp.bottom + 44, m_w, "CLIENT", "Any MCP client", ["e.g. MCP Inspector"])
 
     # Edges, numbered to match the table under the figure in README.md.
@@ -298,7 +296,7 @@ def draw_system_map(c: Canvas) -> None:
     c.balloon(286, (classify.cy + y2) / 2, 2)
 
     y3 = agents.cy
-    c.path(f"M{p_x + p_w:g},{y3:g}H{m_x - 2:g}", "edge", dashed=True, arrow=True)
+    c.path(f"M{p_x + p_w:g},{y3:g}H{m_x - 2:g}", "edge", arrow=True)
     c.balloon(676, y3 - 16, 3)
 
     y4 = mcp.bottom - 24
@@ -332,7 +330,7 @@ def render_system_map(theme: dict[str, str]) -> str:
     c.text(20, 30, "FIG. 0 — SYSTEM MAP", "fig")
 
     # Legend, right-aligned with the drawing.
-    items = [("on main", "edge", False), ("in progress", "edge", True), ("trust boundary", "boundary", False)]
+    items = [("on main", "edge", False), ("trust boundary", "boundary", False)]
     widths = [32 + text_width(label, "legend") for label, _, _ in items]
     x = MAP_W - 20 - sum(widths) - 24 * (len(items) - 1)
     for (label, cls, dashed), w in zip(items, widths):
@@ -345,7 +343,7 @@ def render_system_map(theme: dict[str, str]) -> str:
     c.text(MAP_W - 20, MAP_H - 12, f"patrick-john02 · fig. 0 · rev {REVISION}", "legend", anchor="end")
     desc = (
         "DepicDocs (1) and doc_classifications (2) feed the ingestion pipeline of Intelligent-Document-Search. "
-        "Its LangGraph agents call Document-Intelligence-MCP across a trust boundary (3, in progress), "
+        "Its LangGraph agents call Document-Intelligence-MCP across a trust boundary (3, optional in IDS), "
         "and the MCP server reads PostgreSQL through read-only versioned views (4)."
     )
     return svg_document(MAP_W, MAP_H, theme, "System map: how my repositories connect", desc, c.svg())
@@ -365,7 +363,7 @@ def render_banner(theme: dict[str, str]) -> str:
     lines = [
         (64, 86, "SHEET 01 · DOCUMENT INTELLIGENCE", "b-sheet"),
         (60, 160, "JOHN PATRICK", "b-name"),
-        (64, 206, "Full-stack & AI engineer", "b-role"),
+        (64, 206, "AI engineer", "b-role"),
         (64, 242, "OCR → classification → hybrid retrieval → agents", "b-line"),
     ]
     for x, y, s, style in lines:
@@ -388,8 +386,8 @@ def render_banner(theme: dict[str, str]) -> str:
         c.text(x + 8, y + 38, value, "b-cell-value")
         x += w
 
-    desc = "John Patrick. Full-stack and AI engineer working on document intelligence: OCR, classification, hybrid retrieval and agents."
-    return svg_document(BANNER_W, BANNER_H, theme, "John Patrick, full-stack and AI engineer", desc, c.svg())
+    desc = "John Patrick. AI engineer working on document intelligence: OCR, classification, hybrid retrieval and agents."
+    return svg_document(BANNER_W, BANNER_H, theme, "John Patrick, AI engineer", desc, c.svg())
 
 
 FIG_W = 560  # case-study figures are drawn narrow so they stay legible on phones
@@ -403,62 +401,15 @@ def figure_frame(c: Canvas, height: int, number: int, title: str) -> None:
     c.text(FIG_W - 20, height - 12, f"patrick-john02 · fig. {number} · rev {REVISION}", "legend", anchor="end")
 
 
-# Fig. 1. The Celery chain in Intelligent-Document-Search rag/pipeline.py, as it runs on main.
-INGESTION_STAGES = [
-    ("upload", ["14 file types via the API", "Celery queues: default, ocr"]),
-    ("extract", ["Kreuzberg · AnyDoc · PDF parsers", "RapidOCR fallback for scans"]),
-    ("classify", ["tiered ensemble: rules · TF-IDF ·", "embeddings · SetFit · transformer"]),
-    ("chunk", ["parent / child chunks", "tables linearized by DepicDocs"]),
-    ("embed + index", ["pgvector embeddings", "+ full-text and trigram indexes"]),
-    ("archive review", ["archiving agent proposes changes", "for human review"]),
-]
-FIG1_H = 536
-
-
-def render_ingestion(theme: dict[str, str]) -> str:
-    c = Canvas()
-    figure_frame(c, FIG1_H, 1, "INGESTION PIPELINE")
-    x, w, h, pitch, notes_x = 56, 180, 40, 64, 276
-    stages: list[Box] = []
-    for i, (title, notes) in enumerate(INGESTION_STAGES):
-        box = Box(x, 72 + i * pitch, w, h)
-        check_fits(title, "part", w - 28)
-        c.rect(box, "node")
-        c.text(x + 14, box.y + 25, title, "part")
-        for j, note in enumerate(notes):
-            check_fits(note, "note", FIG_W - 20 - notes_x)
-            c.text(notes_x, box.y + 16 + 18 * j, note, "note")
-        if stages:
-            c.path(f"M{stages[-1].cx:g},{stages[-1].bottom:g}V{box.y - 2:g}", "edge", arrow=True)
-        stages.append(box)
-    extract, classify, chunk = stages[1], stages[2], stages[3]
-
-    # Revision 1, ADR-001 (proposed): classify leaves the critical path.
-    c.cloud(classify)
-    c.delta(classify.right + 23, classify.cy, 1)
-    c.path(f"M{extract.x:g},{extract.cy:g}H30V{chunk.cy:g}H{chunk.x - 2:g}", "proposed", arrow="accent")
-
-    note_y = stages[-1].bottom + 40
-    c.path(f"M20,{note_y - 24}H{FIG_W - 20}", "rule")
-    c.delta(30, note_y - 4, 1)
-    for j, line in enumerate(["ADR-001, proposed: take classify off the critical path.",
-                              "Documents become searchable sooner; classify on request."]):
-        check_fits(line, "note", FIG_W - 20 - 48)
-        c.text(48, note_y + 18 * j, line, "note")
-    desc = ("Upload, extract with OCR fallback, classify, chunk, embed and index, archive review. "
-            "A revision cloud marks the classify stage: ADR-001 proposes moving it off the critical path.")
-    return svg_document(FIG_W, FIG1_H, theme, "Fig. 1: ingestion pipeline", desc, c.svg())
-
-
-# Fig. 2. search_documents in Intelligent-Document-Search tools/documents/search.py.
+# Fig. 1. search_documents in Intelligent-Document-Search tools/documents/search.py.
 # Set this only from a published evaluation run; until then the figure says "not yet measured".
 RETRIEVAL_RESULT: str | None = None  # e.g. "recall@5 0.84 · MRR 0.71"
-FIG2_H = 600
+FIG1_H = 600
 
 
 def render_retrieval(theme: dict[str, str]) -> str:
     c = Canvas()
-    figure_frame(c, FIG2_H, 2, "RETRIEVAL PATH")
+    figure_frame(c, FIG1_H, 1, "RETRIEVAL PATH")
     authorize = part(c, 150, 72, 260, "authorize", ["clearance → allowed versions"], cls="node")
     boundary_y = authorize.bottom + 22
     dense = part(c, 40, boundary_y + 23, 230, "dense", ["pgvector · top 20"], cls="node")
@@ -484,26 +435,26 @@ def render_retrieval(theme: dict[str, str]) -> str:
     desc = ("Clearance is resolved to allowed document versions before retrieval. Dense pgvector search and "
             "PostgreSQL full-text plus trigram search each return 20 candidates, fused with reciprocal rank "
             f"fusion (k = 60) and reranked to the top 5 cited chunks. Evaluation: {measured}.")
-    return svg_document(FIG_W, FIG2_H, theme, "Fig. 2: retrieval path", desc, c.svg())
+    return svg_document(FIG_W, FIG1_H, theme, "Fig. 1: retrieval path", desc, c.svg())
 
 
-# Fig. 3. ADR-0003 as built so far: IDS tools/mcp_client.py signs the token on main;
-# the MCP side (verification, scoped reads) is in progress, so those steps are dashed.
+# Fig. 2. ADR-0003 on main: IDS tools/mcp_client.py signs the token, and the MCP server
+# verifies it before scoped reads on Postgres views.
 LIFELINES = [("LLM agent", "LangGraph", 62), ("IDS", "orchestrator", 192),
              ("MCP server", "tool host", 384), ("Postgres", "v1 views", 500)]
-FIG3_H = 500
+FIG2_H = 500
 
 
 def render_identity(theme: dict[str, str]) -> str:
     c = Canvas()
-    figure_frame(c, FIG3_H, 3, "IDENTITY PATH")
+    figure_frame(c, FIG2_H, 2, "IDENTITY PATH")
     head_y, head_h, bottom = 60, 46, 448
     llm, ids, mcp, pg = (x for *_, x in LIFELINES)
-    notes = [  # (lifeline x, top y, width, lines, in progress)
+    notes = [  # (lifeline x, top y, width, lines, dashed)
         (llm, 128, 100, ["args only", "no identity"], False),
         (ids, 128, 132, ["user signed in:", "role · clearance"], False),
         (ids, 220, 132, ["signs RS256 JWT", "5-minute expiry"], False),
-        (mcp, 304, 180, ["verify signature,", "iss · aud · exp · scope"], True),
+        (mcp, 304, 180, ["verify signature,", "iss · aud · exp · scope"], False),
     ]
     note_h = 42
 
@@ -523,7 +474,6 @@ def render_identity(theme: dict[str, str]) -> str:
     for x, top, w, lines, dashed in notes:
         for line in lines:
             check_fits(line, "msg", w - 12)
-        # In-progress notes get the stronger muted stroke so the dash stays visible on dark backgrounds.
         c.rect(Box(x - w / 2, top, w, note_h), "edge" if dashed else "part-box", dashed=dashed)
         for j, line in enumerate(lines):
             c.text(x, top + 17 + 16 * j, line, "msg", anchor="middle")
@@ -537,16 +487,16 @@ def render_identity(theme: dict[str, str]) -> str:
     boundary_x = 280
     right_of_boundary = (boundary_x + mcp) / 2
     message(200, llm, ids, [((llm + ids) / 2, "tool call {query}")], dashed=False)
-    message(284, ids, mcp, [((ids + boundary_x) / 2, "tool call"), (right_of_boundary, "+ bearer JWT")], dashed=True)
-    message(376, mcp, pg, [((mcp + pg) / 2, "scoped SELECT")], dashed=True)
-    message(414, mcp, ids, [(right_of_boundary, "cited chunks")], dashed=True)
+    message(284, ids, mcp, [((ids + boundary_x) / 2, "tool call"), (right_of_boundary, "+ bearer JWT")], dashed=False)
+    message(376, mcp, pg, [((mcp + pg) / 2, "scoped SELECT")], dashed=False)
+    message(414, mcp, ids, [(right_of_boundary, "cited chunks")], dashed=False)
 
     c.path(f"M{boundary_x},{head_y - 6}V{bottom + 4}", "boundary")
     c.text(boundary_x, bottom + 22, "TRUST BOUNDARY", "boundary-label", anchor="middle")
     desc = ("The LLM chooses only query arguments and never handles identity. IDS signs a five-minute RS256 token "
-            "and attaches it as a bearer token on the MCP call. In progress: the MCP server verifies issuer, "
-            "audience, expiry and scope, then reads only the versions the token allows.")
-    return svg_document(FIG_W, FIG3_H, theme, "Fig. 3: identity path", desc, c.svg())
+            "and attaches it as a bearer token on the MCP call. The MCP server verifies signature, issuer, "
+            "audience, expiry and scope, then runs a scoped SELECT on Postgres views and returns cited chunks.")
+    return svg_document(FIG_W, FIG2_H, theme, "Fig. 2: identity path", desc, c.svg())
 
 
 def check_contrast() -> list[str]:
@@ -571,9 +521,8 @@ def main() -> int:
     renderers: dict[str, Callable[[dict[str, str]], str]] = {
         "banner": render_banner,
         "system-map": render_system_map,
-        "fig-1-ingestion": render_ingestion,
-        "fig-2-retrieval": render_retrieval,
-        "fig-3-identity": render_identity,
+        "fig-1-retrieval": render_retrieval,
+        "fig-2-identity": render_identity,
     }
     try:
         outputs = {}
